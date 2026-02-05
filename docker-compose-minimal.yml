@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  # PostgreSQL数据库
+  postgres:
+    image: postgres:13
+    environment:
+      - POSTGRES_DB=dataagent
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - dataagent-network
+
+  # Redis缓存
+  redis:
+    image: redis:6-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - dataagent-network
+
+  # Agent核心服务
+  agent:
+    build: ./agent
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@postgres:5432/dataagent
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./agent:/app
+      - ./config:/app/config
+    networks:
+      - dataagent-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  dataagent-network:
+    driver: bridge

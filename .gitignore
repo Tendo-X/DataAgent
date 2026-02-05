@@ -1,0 +1,33 @@
+.DS_Store
+.env
+.env.*
+.idea/
+.vscode/
+.cursorrules
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# Node
+frontend/.env
+frontend/node_modules/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Logs
+logs/
+*.log
+
+# Temp
+*.tmp
+*.swp
+
+# Python venv/db
+agent/venv/
+agent/dataagent.db

@@ -1,0 +1,174 @@
+version: '3.8'
+
+services:
+  # Agent核心服务
+  agent:
+    build: ./agent
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@postgres:5432/dataagent
+      - REDIS_URL=redis://redis:6379
+      - DORIS_HOST=doris-fe
+      - DORIS_PORT=9030
+      - SPARK_MASTER=spark://spark-master:7077
+    depends_on:
+      - postgres
+      - redis
+      - doris-fe
+    volumes:
+      - ./agent:/app
+      - ./config:/app/config
+    networks:
+      - dataagent-network
+
+  # 前端界面
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    depends_on:
+      - agent
+    networks:
+      - dataagent-network
+
+  # PostgreSQL数据库
+  postgres:
+    image: postgres:13
+    environment:
+      - POSTGRES_DB=dataagent
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./config/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - dataagent-network
+
+  # Redis缓存
+  redis:
+    image: redis:6-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - dataagent-network
+
+  # Apache Doris FE
+  doris-fe:
+    image: apache/doris:1.2.0_rc01-fe
+    environment:
+      - FE_SERVERS=fe1:doris-fe:9010
+    ports:
+      - "8030:8030"
+      - "9020:9020"
+    volumes:
+      - doris_fe_data:/opt/apache-doris/fe/doris-meta
+      - ./config/doris/fe.conf:/opt/apache-doris/fe/conf/fe.conf
+    networks:
+      - dataagent-network
+
+  # Apache Doris BE
+  doris-be:
+    image: apache/doris:1.2.0_rc01-be
+    environment:
+      - FE_SERVERS=fe1:doris-fe:9010
+    ports:
+      - "9060:9060"
+      - "8060:8060"
+    volumes:
+      - doris_be_data:/opt/apache-doris/be/storage
+      - ./config/doris/be.conf:/opt/apache-doris/be/conf/be.conf
+    depends_on:
+      - doris-fe
+    networks:
+      - dataagent-network
+
+  # Spark Master
+  spark-master:
+    image: bitnami/spark:3.4
+    environment:
+      - SPARK_MODE=master
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+      - SPARK_LOCAL_STORAGE_ENABLED=no
+      - SPARK_SSL_ENABLED=no
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    volumes:
+      - ./spark:/opt/spark/jobs
+    networks:
+      - dataagent-network
+
+  # Spark Worker
+  spark-worker:
+    image: bitnami/spark:3.4
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_MASTER_URL=spark://spark-master:7077
+      - SPARK_WORKER_MEMORY=2G
+      - SPARK_WORKER_CORES=2
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+      - SPARK_LOCAL_STORAGE_ENABLED=no
+      - SPARK_SSL_ENABLED=no
+    depends_on:
+      - spark-master
+    volumes:
+      - ./spark:/opt/spark/jobs
+    networks:
+      - dataagent-network
+
+  # Apache Airflow Webserver
+  airflow-webserver:
+    image: apache/airflow:2.7.0
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://postgres:password@postgres:5432/airflow
+      - AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/dags
+      - AIRFLOW__CORE__PLUGINS_FOLDER=/opt/airflow/plugins
+      - AIRFLOW__WEBSERVER__EXPOSE_CONFIG=True
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      - postgres
+    networks:
+      - dataagent-network
+
+  # Apache Airflow Scheduler
+  airflow-scheduler:
+    image: apache/airflow:2.7.0
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://postgres:password@postgres:5432/airflow
+      - AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/dags
+      - AIRFLOW__CORE__PLUGINS_FOLDER=/opt/airflow/plugins
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      - postgres
+    networks:
+      - dataagent-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  doris_fe_data:
+  doris_be_data:
+  airflow_logs:
+
+networks:
+  dataagent-network:
+    driver: bridge
